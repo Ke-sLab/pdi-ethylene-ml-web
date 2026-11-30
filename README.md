@@ -3,8 +3,8 @@
 上传 xTB 优化的催化剂 **xyz** 结构，在浏览器里本地跑 PaiNN 多任务模型，同时得到
 **催化活性 A**、**重均分子量 Mw**、**数均分子量 Mn**（以及由二者导出的 PDI）。
 
-纯静态页面：没有后端、没有第三方 CDN、结构文件不会离开本机，可以直接托管在 GitHub Pages，
-也可以双击 `index.html` 离线使用。
+纯静态页面：没有后端、没有第三方 CDN、结构文件不会离开本机，双击 `index.html`
+即可离线使用。
 
 ![界面预览](docs/preview.png)
 
@@ -35,21 +35,6 @@
 python -m http.server 8000
 # 打开 http://127.0.0.1:8000/
 ```
-
----
-
-## 部署到 GitHub Pages
-
-1. 新建一个仓库，把本目录（`painn-web/`）里的**全部文件**推到仓库根目录；
-2. 打开仓库 **Settings → Pages**：
-   - 推荐：**Source = GitHub Actions**（仓库已含 `.github/workflows/pages.yml`，推送后自动部署）；
-   - 或者：**Source = Deploy from a branch**，选择 `main` 分支的 `/ (root)`；
-3. 等一两分钟，访问 `https://<用户名>.github.io/<仓库名>/`。
-
-所有资源都用相对路径，因此不管部署在域名根目录还是 `/<repo>/` 子路径下都不用改配置。
-仓库体积主要来自 `model/model-bundle.js`（约 5.3 MB，其中权重 4 MB），远低于 GitHub 限制。
-
-> 如果改用 Actions 部署，请把 Pages 的 Source 也设为 "GitHub Actions"，否则工作流不会发布站点。
 
 ---
 

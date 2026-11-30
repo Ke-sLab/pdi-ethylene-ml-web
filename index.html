@@ -34,7 +34,6 @@
     <a href="#predict">预测</a>
     <a href="#results">结果</a>
     <a href="#method">方法</a>
-    <a class="nav-git" href="#deploy" title="部署说明见 README">GitHub Pages</a>
   </nav>
 </header>
 
@@ -164,7 +163,7 @@
     <div class="section-head">
       <div>
         <h2>模型与方法</h2>
-        <p>论文中部署的 PaiNN 多任务模型，权重已转换为浏览器可执行的形式</p>
+        <p>论文采用的 PaiNN 多任务模型，权重已转换为浏览器可执行的形式</p>
       </div>
     </div>
 
@@ -197,14 +196,6 @@
         <li><strong>单位</strong>：活性为 g·mmol⁻¹·h⁻¹（等价于 kg·mol⁻¹·h⁻¹），Mw / Mn 为 g·mol⁻¹ 取对数后再换算为 kg/mol（数值上等于 kDa）。</li>
         <li><strong>可复现性</strong>：浏览器实现与原 PyTorch 前向逐层对齐，测试结构上的预测差异 &lt; 1×10⁻⁵（对数单位）。</li>
       </ul>
-    </div>
-
-    <div class="deploy" id="deploy">
-      <div>
-        <h3>部署到你自己的 GitHub Pages</h3>
-        <p>整个站点是纯静态文件，不含后端与第三方依赖。把仓库推到 GitHub，在 <em>Settings → Pages</em> 选择分支根目录即可，模型文件随站点一起托管。</p>
-      </div>
-      <code class="snippet">git clone &lt;this-repo&gt;<br>git push  # 然后在仓库设置里启用 Pages</code>
     </div>
   </section>
 </main>
