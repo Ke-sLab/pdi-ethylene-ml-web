@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaiNN 聚合催化剂性能预测 · 从 xTB 结构直接预测活性与分子量</title>
+<meta name="description" content="上传 xTB 优化的催化剂 xyz 结构，在浏览器本地用 PaiNN 多任务模型预测乙烯聚合活性、重均分子量 Mw 与数均分子量 Mn。纯静态页面，数据不上传。">
+<meta name="theme-color" content="#f6f7fb">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Ccircle cx='16' cy='16' r='4' fill='white'/%3E%3Ccircle cx='16' cy='7' r='2.6' fill='%230ea5e9'/%3E%3Ccircle cx='24' cy='21' r='2.6' fill='%230ea5e9'/%3E%3Ccircle cx='8' cy='21' r='2.6' fill='%230ea5e9'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+
+<header class="topbar">
+  <a class="brand" href="#top" aria-label="回到顶部">
+    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="url(#lg)"/>
+      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#0ea5e9"/>
+      </linearGradient></defs>
+      <circle cx="16" cy="16" r="3.6" fill="#fff"/>
+      <circle cx="16" cy="7.4" r="2.2" fill="#fff" opacity=".92"/>
+      <circle cx="23.6" cy="20.4" r="2.2" fill="#fff" opacity=".92"/>
+      <circle cx="8.4" cy="20.4" r="2.2" fill="#fff" opacity=".92"/>
+      <path d="M16 16 L16 7.4 M16 16 L23.6 20.4 M16 16 L8.4 20.4" stroke="#fff" stroke-width="1.1" opacity=".55"/>
+    </svg>
+    <span class="brand-text">
+      <strong>PaiNN 预测平台</strong>
+      <em>聚合催化剂 · 结构到性能</em>
+    </span>
+  </a>
+  <nav class="nav">
+    <a href="#predict">预测</a>
+    <a href="#results">结果</a>
+    <a href="#method">方法</a>
+    <a class="nav-git" href="#deploy" title="部署说明见 README">GitHub Pages</a>
+  </nav>
+</header>
+
+<main id="top">
+  <h1 class="sr-only">PaiNN 聚合催化剂性能预测：上传 xTB 优化结构，预测活性、Mw 与 Mn</h1>
+
+  <!-- ================= Workspace ================= -->
+  <section id="predict" class="workspace">
+    <!-- 左：结构 -->
+    <article class="panel panel-struct">
+      <header class="panel-head">
+        <div>
+          <h2><span class="step">01</span>催化剂结构</h2>
+          <p>拖入 <code>.xyz</code> 文件（xTB / ORCA / Gaussian 导出的标准格式均可，支持多选）</p>
+        </div>
+        <button class="ghost-btn" id="example-btn" type="button" title="载入一个测试集中的示例结构">载入示例</button>
+      </header>
+
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="上传 xyz 文件">
+        <input id="file-input" type="file" accept=".xyz,.txt,chemical/x-xyz" multiple hidden>
+        <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+        </svg>
+        <p class="dz-title">拖放 xyz 文件到这里，或点击选择</p>
+        <p class="dz-sub">仅解析元素与坐标；扩展 xyz 的能量/晶格字段会被忽略</p>
+      </div>
+
+      <div class="file-strip" id="file-strip" hidden></div>
+
+      <div class="viewer-wrap">
+        <canvas id="viewer" aria-label="结构三维预览"></canvas>
+        <div class="viewer-hint" id="viewer-hint">拖动旋转 · 滚轮缩放 · 双击复位</div>
+        <div class="viewer-badge" id="viewer-badge" hidden></div>
+      </div>
+
+      <dl class="struct-facts" id="struct-facts">
+        <div><dt>化学式</dt><dd id="fact-formula">—</dd></div>
+        <div><dt>原子数</dt><dd id="fact-atoms">—</dd></div>
+        <div><dt>中心金属</dt><dd id="fact-metal">—</dd></div>
+        <div><dt>图边数</dt><dd id="fact-edges">—</dd></div>
+      </dl>
+      <p class="err" id="struct-error" hidden></p>
+    </article>
+
+    <!-- 右：条件 -->
+    <article class="panel panel-cond">
+      <header class="panel-head">
+        <div>
+          <h2><span class="step">02</span>反应条件</h2>
+          <p>14 维条件向量与结构表示拼接后送入融合层；默认值为训练集中位数</p>
+        </div>
+        <button class="ghost-btn" id="reset-btn" type="button">恢复默认</button>
+      </header>
+
+      <div class="loading-model" id="loading-model">
+        <span class="spinner"></span><span>正在加载模型权重（约 4 MB）…</span>
+      </div>
+
+      <form class="cond-form" id="cond-form" autocomplete="off">
+        <div class="cond-grid" id="cond-grid"><!-- JS 渲染 --></div>
+
+        <div class="cond-cat">
+          <label class="field">
+            <span class="field-label">中心金属</span>
+            <select id="metal-select">
+              <option value="auto">自动识别</option>
+              <option value="26">Fe</option>
+              <option value="27">Co</option>
+              <option value="24">Cr</option>
+            </select>
+            <span class="field-hint">以原子序数输入模型</span>
+          </label>
+          <label class="field">
+            <span class="field-label">助催化剂</span>
+            <select id="co-select"></select>
+            <span class="field-hint">MAO / MMAO 两类</span>
+          </label>
+          <label class="field">
+            <span class="field-label">溶剂</span>
+            <select id="solvent-select"></select>
+            <span class="field-hint">选择后自动填入摩尔质量</span>
+          </label>
+        </div>
+
+        <div class="run-row">
+          <button class="primary-btn" id="run-btn" type="button" disabled>
+            <span class="btn-label">开始预测</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13m0 0-5-5m5 5-5 5"/></svg>
+          </button>
+          <p class="run-note" id="run-note">模型在本地运行，单结构约 0.1–0.5 秒</p>
+        </div>
+      </form>
+    </article>
+  </section>
+
+  <!-- ================= Results ================= -->
+  <section id="results" class="results" hidden>
+    <div class="section-head">
+      <div>
+        <h2>预测结果</h2>
+        <p id="result-subtitle">—</p>
+      </div>
+      <div class="result-actions">
+        <button class="ghost-btn" id="csv-btn" type="button">导出 CSV</button>
+      </div>
+    </div>
+
+    <div class="cards" id="result-cards"><!-- JS 渲染 --></div>
+
+    <div class="result-meta" id="result-meta"></div>
+
+    <div class="batch" id="batch" hidden>
+      <h3>批量结果 <span id="batch-count"></span></h3>
+      <div class="table-scroll">
+        <table id="batch-table">
+          <thead>
+            <tr><th>结构</th><th>金属</th><th>原子</th><th>ln A</th><th>A (kg·mol⁻¹·h⁻¹)</th><th>ln Mw</th><th>Mw (kg/mol)</th><th>ln Mn</th><th>Mn (kg/mol)</th><th>PDI</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= Method ================= -->
+  <section id="method" class="method">
+    <div class="section-head">
+      <div>
+        <h2>模型与方法</h2>
+        <p>论文中部署的 PaiNN 多任务模型，权重已转换为浏览器可执行的形式</p>
+      </div>
+    </div>
+
+    <div class="method-grid">
+      <article class="method-card">
+        <h3>网络结构</h3>
+        <ul class="kv" id="arch-list"></ul>
+      </article>
+      <article class="method-card">
+        <h3>输入条件（14 维）</h3>
+        <ul class="kv" id="cond-list"></ul>
+      </article>
+      <article class="method-card">
+        <h3>测试集表现</h3>
+        <p class="tiny">论文测试划分（n = 119），对数空间，由本页权重复算：</p>
+        <table class="metric-table" id="metric-table">
+          <thead><tr><th>目标</th><th>R²</th><th>RMSE</th><th>MAE</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="tiny" id="metric-note"></p>
+      </article>
+    </div>
+
+    <div class="method-notes">
+      <h3>使用前请留意</h3>
+      <ul>
+        <li><strong>适用域</strong>：模型训练于 PDI 型 Fe / Co / Cr 催化剂的乙烯聚合文献数据（1493 条记录、58 篇来源）。结构或条件远离训练分布时，预测只能作为趋势参考。</li>
+        <li><strong>条件必不可少</strong>：同一催化剂在不同温度、压力、Al/金属比下性能差别很大，仅凭 xyz 无法唯一确定结果；页面默认使用训练集中位数，建议填入真实实验条件。</li>
+        <li><strong>输入要求</strong>：单分子、非周期结构，元素原子序数 ≤ 85；建议使用 xTB 优化后的几何（与训练数据处理一致）。</li>
+        <li><strong>单位</strong>：活性为 g·mmol⁻¹·h⁻¹（等价于 kg·mol⁻¹·h⁻¹），Mw / Mn 为 g·mol⁻¹ 取对数后再换算为 kg/mol（数值上等于 kDa）。</li>
+        <li><strong>可复现性</strong>：浏览器实现与原 PyTorch 前向逐层对齐，测试结构上的预测差异 &lt; 1×10⁻⁵（对数单位）。</li>
+      </ul>
+    </div>
+
+    <div class="deploy" id="deploy">
+      <div>
+        <h3>部署到你自己的 GitHub Pages</h3>
+        <p>整个站点是纯静态文件，不含后端与第三方依赖。把仓库推到 GitHub，在 <em>Settings → Pages</em> 选择分支根目录即可，模型文件随站点一起托管。</p>
+      </div>
+      <code class="snippet">git clone &lt;this-repo&gt;<br>git push  # 然后在仓库设置里启用 Pages</code>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <div>
+      <strong>PaiNN 多任务性能预测</strong>
+      <p>模型权重来自论文配套检查点；页面为静态站点，预测在本地浏览器完成。</p>
+    </div>
+    <div class="footer-meta">
+      <span id="footer-version">—</span>
+      <span class="sep">·</span>
+      <span>仅供研究参考</span>
+    </div>
+  </div>
+</footer>
+
+<noscript><p class="noscript">本页需要启用 JavaScript 才能运行本地模型推理。</p></noscript>
+
+<script src="model/model-bundle.js"></script>
+<script src="examples/example-data.js"></script>
+<script src="assets/engine.js"></script>
+<script src="assets/viewer.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

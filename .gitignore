@@ -1,0 +1,14 @@
+# 开发/测试产生的临时文件
+tools/*.png
+tools/edge-profile/
+edge-profile/
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Python（tools 下的导出与对拍脚本）
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
