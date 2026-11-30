@@ -1,178 +1,195 @@
-# PaiNN 聚合催化剂性能预测 · 浏览器端
+# PaiNN Catalyst Performance Predictor
 
-上传 xTB 优化的催化剂 **xyz** 结构，在浏览器里本地跑 PaiNN 多任务模型，同时得到
-**催化活性 A**、**重均分子量 Mw**、**数均分子量 Mn**（以及由二者导出的 PDI）。
+Upload an xTB-optimized catalyst **xyz** structure and run the PaiNN multi-task model locally in the
+browser. It returns **catalytic activity A**, **weight-average molecular weight Mw** and
+**number-average molecular weight Mn**, plus the PDI derived from the latter two.
 
-纯静态页面：没有后端、没有第三方 CDN、结构文件不会离开本机，双击 `index.html`
-即可离线使用。
+Fully static: no backend, no third-party CDN, and structures never leave your machine.
+Double-click `index.html` and it works offline.
 
-![界面预览](docs/preview.png)
-
----
-
-## 能做什么
-
-- 拖入一个或多个 `.xyz` 文件，自动识别中心金属（Cr / Fe / Co）与化学式；
-- 按真实实验条件填写 14 维条件向量（7 个数值 + 金属 + 助催化剂 + 溶剂），默认取训练集中位数；
-- 结果同时给出对数值与实验单位，并标注该预测在训练集分布中的分位；
-- 批量预测、结果表格与 CSV 导出；
-- 三维结构预览（拖动旋转、滚轮缩放、双击复位）。
-
-单结构推理在普通笔记本上约 **0.2–0.5 秒**（110–180 原子），全部在浏览器主线程完成。
+![Interface preview](docs/preview.png)
 
 ---
 
-## 快速开始
+## Features
 
-**方式一：直接打开**
+- Drag in one or more `.xyz` files; the central metal (Cr / Fe / Co) and the molecular formula are
+  detected automatically.
+- Enter the 14-dimensional conditioning vector (7 numeric fields + metal + cocatalyst + solvent);
+  defaults are the training-set medians.
+- Results are reported both in log space and in experimental units, annotated with their percentile
+  within the training distribution.
+- Batch prediction, a result table and CSV export.
+- 3D structure preview (drag to rotate, scroll to zoom, double-click to reset).
 
-双击 `index.html` 即可（Chrome / Edge / Firefox / Safari 新版本均可）。
-页面不发起任何网络请求，模型权重随 `model/model-bundle.js` 一起加载。
+Inference takes roughly **0.2–0.5 s** per structure on a laptop (110–180 atoms), entirely on the
+browser's main thread.
 
-**方式二：本地静态服务器**
+---
+
+## Quick start
+
+**Option 1: open the file directly**
+
+Double-click `index.html` (recent Chrome / Edge / Firefox / Safari all work).
+The page issues no network requests; the weights are loaded from `model/model-bundle.js`.
+
+**Option 2: local static server**
 
 ```bash
 python -m http.server 8000
-# 打开 http://127.0.0.1:8000/
+# open http://127.0.0.1:8000/
 ```
 
 ---
 
-## 输入格式
+## Input format
 
-标准 xyz：
+Standard xyz:
 
 ```
 110
-示例 · Co 配合物
+Example · Co complex
 C    1.234567    2.345678    3.456789
 ...
 Co   0.123456   -0.234567    0.345678
 ```
 
-- 第一行原子数，第二行注释，之后每行 `元素 x y z`（也接受原子序数）；
-- 扩展 xyz（ASE / extxyz）同样可读，`Lattice=`、`Properties=` 等字段会被忽略；
-- 仅支持单分子、非周期结构；元素原子序数需 ≤ 85；
-- 建议使用 xTB 优化后的几何，与训练数据的处理方式保持一致。
+- First line is the atom count, second line is a comment, then one `element x y z` line per atom
+  (atomic numbers are accepted as well).
+- Extended xyz files (ASE / extxyz) are supported; `Lattice=`, `Properties=` and similar fields are
+  ignored.
+- Single molecule, non-periodic; element atomic numbers must be ≤ 85.
+- xTB-optimized geometries are recommended, to match the training data.
 
 ---
 
-## 单位约定
+## Units
 
-| 量 | 数据中的形式 | 页面显示 |
+| Quantity | Form in the data | Displayed as |
 |---|---|---|
-| 活性 A | `ln A`，A 为 g·mmol⁻¹·h⁻¹ | kg·mol⁻¹·h⁻¹（数值相等） |
-| Mw / Mn | `ln M`，M 为 g·mol⁻¹ | kg/mol（数值上等于 kDa） |
-| PDI | `exp(ln Mw − ln Mn)` | 无量纲 |
+| Activity A | `ln A`, with A in g·mmol⁻¹·h⁻¹ | kg·mol⁻¹·h⁻¹ (same numeric value) |
+| Mw / Mn | `ln M`, with M in g·mol⁻¹ | kg/mol (numerically equal to kDa) |
+| PDI | `exp(ln Mw − ln Mn)` | dimensionless |
 
 ---
 
-## 模型与性能
+## Model and performance
 
-| 项目 | 配置 |
+| Item | Configuration |
 |---|---|
-| 编码器 | PaiNN，4 层消息传递，隐藏维度 64 |
-| 径向基 | Bessel × 20，截断半径 5.0 Å |
-| 池化 | mean ⊕ sum ⊕ attention → 64 维 |
-| 条件向量 | 14 维（7 数值 + 金属原子序数 + 2 助催化剂 one-hot + 4 溶剂 one-hot） |
-| 融合 / MLP | 256 → 512 → 512 |
-| 输出头 | 3 ×（256 → 1），分别对应 ln A、ln Mw、ln Mn |
-| 参数量 | 1,042,132 |
+| Encoder | PaiNN, 4 message-passing layers, hidden size 64 |
+| Radial basis | Bessel × 20, cutoff 5.0 Å |
+| Pooling | mean ⊕ sum ⊕ attention → 64 dims |
+| Conditioning | 14 dims (7 numeric + metal atomic number + 2 cocatalyst one-hot + 4 solvent one-hot) |
+| Fusion / MLP | 256 → 512 → 512 |
+| Heads | 3 × (256 → 1) for ln A, ln Mw and ln Mn |
+| Parameters | 1,042,132 |
 
-测试集（论文划分，n = 119，对数空间）：
+Test split of the paper (n = 119, log space):
 
-| 目标 | R² | RMSE | MAE |
+| Target | R² | RMSE | MAE |
 |---|---|---|---|
-| 活性 A | 0.856 | 0.417 | 0.322 |
+| Activity A | 0.856 | 0.417 | 0.322 |
 | Mw | 0.902 | 0.429 | 0.306 |
 | Mn | 0.911 | 0.340 | 0.256 |
 
-> 论文表 2 报告值为 R² = 0.860 / 0.919 / 0.905；上表是随站点发布的同一权重在测试集上的复算值。
+> Table 2 of the paper reports R² = 0.860 / 0.919 / 0.905; the values above are recomputed on the
+> test split for the exact weights shipped with this site.
 
 ---
 
-## 数值一致性
+## Numerical fidelity
 
-浏览器端 `assets/engine.js` 是对 PyTorch 前向的逐层复刻（消息传递、更新、池化、BatchNorm、三个预测头）。
-`tools/test_parity.js` 用 6 个测试结构对拍，最大预测偏差 **2.9×10⁻⁶**（对数单位），中间张量偏差 ≤ 5×10⁻⁶。
+The browser engine (`assets/engine.js`) mirrors the PyTorch forward pass layer by layer: message
+passing, update blocks, pooling, BatchNorm and the three prediction heads.
+`tools/test_parity.js` compares both implementations on 6 test structures; the maximum prediction
+deviation is **2.9×10⁻⁶** in log units, and intermediate tensors agree to within 5×10⁻⁶.
 
-有一个值得说明的实现细节：训练管线用 `torch.cdist` 生成距离矩阵并以 `distances > 0` 去掉自环，
-而 float32 的 cdist 走 `‖a‖² + ‖b‖² − 2a·b` 路径，对角线会残留约 10⁻³ 的伪距离，
-使大约 9% 的原子被当作自环保留下来。模型是在这种图上训练的，
-所以引擎按同样的 float32 运算顺序复现了这个残差，否则测试集 R² 会从 0.856 掉到 0.67。
+One implementation detail is worth calling out. The training pipeline builds the distance matrix with
+`torch.cdist` and removes self-loops via `distances > 0`. In float32, cdist takes the expanded form
+‖a‖² + ‖b‖² − 2a·b, which leaves a spurious residual of roughly 10⁻³ on the diagonal, so about 9% of
+atoms keep a self-loop. The model was trained on such graphs, and the engine reproduces that residual
+using the same float32 operation order — without it, the test-set R² drops from 0.856 to 0.67.
 
 ---
 
-## 目录结构
+## Repository layout
 
 ```
-index.html                 页面骨架
-assets/style.css           样式
-assets/engine.js           PaiNN 推理引擎（xyz 解析 + 前向）
-assets/viewer.js           Canvas 三维结构预览
-assets/app.js              交互逻辑（上传、条件、结果、CSV）
-model/model-bundle.js      权重（base64 float32）+ 模型元数据，自动生成
-model/model-card.json      同上元数据，便于阅读
-examples/                  示例结构与内置示例脚本
-tools/export_model.py      从 PyTorch 检查点导出 model-bundle.js
-tools/make_reference.py    生成对拍参考数据
-tools/test_parity.js       引擎与 PyTorch 的数值对拍
-tools/e2e.js               端到端交互测试（Edge + CDP）
-tools/shot.js              整页截图工具（Edge + CDP）
+index.html                 page markup
+assets/style.css           styles
+assets/engine.js           PaiNN inference engine (xyz parsing + forward pass)
+assets/viewer.js           Canvas 3D structure preview
+assets/app.js              UI logic (upload, conditions, results, CSV)
+model/model-bundle.js      weights (base64 float32) + model metadata, generated
+model/model-card.json      the same metadata, for reading
+examples/                  example structures and the built-in examples script
+tools/export_model.py      export model-bundle.js from a PyTorch checkpoint
+tools/make_reference.py    generate the parity reference data
+tools/test_parity.js       numerical parity check against PyTorch
+tools/e2e.js               end-to-end interaction test (Edge + CDP)
+tools/shot.js              full-page screenshot utility (Edge + CDP)
 ```
 
 ---
 
-## 重新生成权重
+## Regenerating the weights
 
-站点里的权重来自论文配套检查点 `SI/script2/04_shap_analyze_nn/best_model_3task_painn.pt`。
-若要替换模型：
+The deployed weights come from the paper's checkpoint
+`SI/script2/04_shap_analyze_nn/best_model_3task_painn.pt`. To swap in another model:
 
 ```bash
-D:\Anaconda\envs\MLweb\python.exe tools/export_model.py --ckpt <新的 .pt 路径>
-node tools/test_parity.js     # 可选：更新参考数据后对拍
+D:\Anaconda\envs\MLweb\python.exe tools/export_model.py --ckpt <path/to/new.pt>
+node tools/test_parity.js     # optional: re-check after updating the reference data
 ```
 
-`export_model.py` 默认按本项目位于论文工作目录（`SI/` 的同一级）来定位数据；
-如果目录结构不同，请修改脚本顶部的 `WORKSPACE` 或传入 `--ckpt`。
-导出脚本依赖 `torch`、`numpy`、`torch_geometric`（仅用于复算测试集指标）。
+`export_model.py` assumes this project sits next to the paper workspace (`SI/` at the same level).
+If the directory layout differs, edit `WORKSPACE` at the top of the script or pass `--ckpt`.
+The exporter needs `torch`, `numpy` and `torch_geometric` (the latter only to recompute the test
+metrics).
 
 ---
 
-## 开发脚本
+## Development scripts
 
 ```bash
-# 1) 启动本地服务（E2E 需要）
+# 1) local server (required by the E2E test)
 python -m http.server 8765
 
-# 2) 数值对拍
+# 2) numerical parity
 node tools/test_parity.js
 
-# 3) 交互测试（需要本机 Edge）
+# 3) interaction test (requires Edge)
 node tools/e2e.js
 
-# 4) 整页截图
+# 4) full-page screenshot
 node tools/shot.js 1440 900 tools/preview.png
 ```
 
 ---
 
-## 已知限制
+## Known limitations
 
-- **适用域**：模型训练于 PDI 型 Fe / Co / Cr 催化剂乙烯聚合文献数据（1493 条记录、58 篇来源）。
-  结构或条件远离训练分布时，预测只能作为趋势参考。
-- **条件必须由用户提供**：同一结构在不同温度、压力、Al/金属比下性能差异很大，
-  仅凭 xyz 无法唯一确定结果；页面默认使用训练集中位数。
-- **结构尺度**：坐标必须以 Å 为单位，且与训练数据同一分子（中性、单分子）。
-- **浏览器兼容性**：现代 Chrome / Edge / Firefox / Safari 均可；页面不依赖 WebAssembly、WebGL、
-  第三方 CDN 或 Service Worker。
+- **Applicability domain**: the model was trained on literature data for ethylene polymerization
+  with PDI-type Fe / Co / Cr catalysts (1,493 records from 58 sources). Structures or conditions far
+  outside that distribution should be treated as trend estimates only.
+- **Conditions must be supplied**: the same catalyst behaves very differently across temperature,
+  pressure and Al/metal ratio, so an xyz file alone cannot determine the outcome. The page defaults
+  to training-set medians.
+- **Geometry units**: coordinates must be in Å and describe the same kind of species as the training
+  data (neutral, single molecule).
+- **Browser support**: modern Chrome / Edge / Firefox / Safari. The page relies on no WebAssembly,
+  WebGL, third-party CDN or service worker.
 
 ---
 
-## 引用
+## Citation
 
-若本页面或模型对你的研究有帮助，请引用对应论文（待补充 DOI / 期刊信息）。
+If this page or the model is useful in your research, please cite the corresponding paper
+(DOI / journal information to be added).
 
-## 许可
+## License
 
-页面代码可自由用于学术与研究用途；模型权重与训练数据版权归论文作者所有。
+The page code may be used freely for academic and research purposes. The model weights and training
+data remain copyright of the paper authors.
