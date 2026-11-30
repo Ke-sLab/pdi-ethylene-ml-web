@@ -11,6 +11,52 @@
   'use strict';
 
   // ---------------------------------------------------------------
+  // 本地化文案（错误提示）
+  // ---------------------------------------------------------------
+  let locale = 'zh';
+
+  const MESSAGES = {
+    zh: {
+      noBundle: '模型数据缺失',
+      notText: '文件内容不是文本',
+      empty: '文件为空',
+      firstLine: '第一行应为原子数，未找到有效数字',
+      truncated: '原子数声明为 {n}，但文件提前结束（读到 {got} 个原子）',
+      badLine: '第 {line} 行格式错误：需要“元素 x y z”',
+      badElement: '无法识别的元素：“{token}”（第 {line} 行）',
+      badCoord: '第 {line} 行坐标不是有效数字',
+      badNumber: '“{field}”不是有效数字',
+      noEdges: '结构中没有小于 5 Å 的原子对，无法构建图',
+      tooHeavy: '元素 {symbol}（Z={z}）超出模型可编码范围',
+    },
+    en: {
+      noBundle: 'Model data is missing',
+      notText: 'File content is not text',
+      empty: 'The file is empty',
+      firstLine: 'The first line must contain the atom count',
+      truncated: 'Expected {n} atoms but the file ended after {got}',
+      badLine: 'Line {line}: expected "element x y z"',
+      badElement: 'Unknown element "{token}" on line {line}',
+      badCoord: 'Line {line}: coordinates are not numbers',
+      badNumber: '"{field}" is not a valid number',
+      noEdges: 'No atom pairs within 5 Å — cannot build a graph',
+      tooHeavy: 'Element {symbol} (Z={z}) is outside the model embedding range',
+    },
+  };
+
+  function msg(key, vars) {
+    const table = MESSAGES[locale] || MESSAGES.zh;
+    let out = table[key] != null ? table[key] : MESSAGES.zh[key];
+    if (out == null) out = key;
+    if (vars) out = out.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));
+    return out;
+  }
+
+  function setLocale(next) {
+    locale = MESSAGES[next] ? next : 'zh';
+  }
+
+  // ---------------------------------------------------------------
   // 元素表
   // ---------------------------------------------------------------
   const SYMBOLS = ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr ' +
@@ -79,7 +125,7 @@
    * 视图与共享缓冲区共用内存，不额外拷贝。
    */
   function loadModel(bundle) {
-    if (!bundle || !bundle.weights) throw new Error('模型数据缺失');
+    if (!bundle || !bundle.weights) throw new Error(msg('noBundle'));
     const bytes = decodeBase64(bundle.weights);
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const flat = new Float32Array(buffer);
@@ -103,16 +149,16 @@
    * @returns {{title:string, atoms:Array<{symbol:string,z:number,x:number,y:number,zc:number}>}}
    */
   function parseXYZ(text) {
-    if (typeof text !== 'string') throw new Error('文件内容不是文本');
+    if (typeof text !== 'string') throw new Error(msg('notText'));
     const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
     let cursor = 0;
     while (cursor < lines.length && lines[cursor].trim() === '') cursor++;
-    if (cursor >= lines.length) throw new Error('文件为空');
+    if (cursor >= lines.length) throw new Error(msg('empty'));
 
     const countToken = lines[cursor].trim().split(/\s+/)[0];
     const nAtoms = parseInt(countToken, 10);
     if (!Number.isFinite(nAtoms) || nAtoms <= 0) {
-      throw new Error('第一行应为原子数，未找到有效数字');
+      throw new Error(msg('firstLine'));
     }
     const title = (lines[cursor + 1] || '').trim();
     cursor += 2;
@@ -120,14 +166,14 @@
     const atoms = [];
     while (atoms.length < nAtoms) {
       if (cursor >= lines.length) {
-        throw new Error(`原子数声明为 ${nAtoms}，但文件提前结束（读到 ${atoms.length} 个原子）`);
+        throw new Error(msg('truncated', { n: nAtoms, got: atoms.length }));
       }
       const raw = lines[cursor++];
       const line = raw.trim();
       if (!line || line.startsWith('#')) continue;
       const parts = line.split(/\s+/);
       if (parts.length < 4) {
-        throw new Error(`第 ${cursor} 行格式错误：需要“元素 x y z”`);
+        throw new Error(msg('badLine', { line: cursor }));
       }
       const token = parts[0];
       let z;
@@ -140,12 +186,12 @@
         z = Z_BY_SYMBOL[key];
         symbol = z ? SYMBOLS[z - 1] : token;
       }
-      if (!z) throw new Error(`无法识别的元素：“${token}”（第 ${cursor} 行）`);
+      if (!z) throw new Error(msg('badElement', { token, line: cursor }));
       const x = parseFloat(parts[1]);
       const y = parseFloat(parts[2]);
       const zc = parseFloat(parts[3]);
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(zc)) {
-        throw new Error(`第 ${cursor} 行坐标不是有效数字`);
+        throw new Error(msg('badCoord', { line: cursor }));
       }
       atoms.push({ symbol, z, x, y, zc });
     }
@@ -186,7 +232,7 @@
     for (let i = 0; i < spec.length; i++) {
       const s = spec[i];
       const value = Number(conditions[s.key]);
-      if (!Number.isFinite(value)) throw new Error(`“${s.label}”不是有效数字`);
+      if (!Number.isFinite(value)) throw new Error(msg('badNumber', { field: locale === 'en' ? s.key : s.label }));
       const range = s.max - s.min || 1;
       features[i] = (value - s.min) / range;
     }
@@ -279,10 +325,10 @@
     const features = buildFeatures(meta, conditions);
     const graph = buildGraph(atoms);
     const { n, E, ei, ej, dx, dy, dz, dist } = graph;
-    if (E === 0) throw new Error('结构中没有小于 5 Å 的原子对，无法构建图');
+    if (E === 0) throw new Error(msg('noEdges'));
 
     for (const a of atoms) {
-      if (a.z >= MAX_EMBEDDING) throw new Error(`元素 ${a.symbol}（Z=${a.z}）超出模型可编码范围`);
+      if (a.z >= MAX_EMBEDDING) throw new Error(msg('tooHeavy', { symbol: a.symbol, z: a.z }));
     }
 
     // ---- 逐边常量：RBF、截断、单位方向
@@ -611,6 +657,7 @@
     loadModel,
     predict,
     parseXYZ,
+    setLocale,
     buildFeatures,
     percentiles,
     formula,

@@ -1,10 +1,12 @@
 /*!
  * 页面交互：文件上传 → 结构预览 → 条件输入 → 本地推理 → 结果与导出
+ * 支持中英文切换（文案见 assets/i18n.js）
  */
 (function () {
   'use strict';
 
   const $ = (id) => document.getElementById(id);
+  const t = (key, vars) => window.I18N.t(key, vars);
   const STEPS = {
     temperature: 1,
     pressure: 1,
@@ -24,6 +26,10 @@
     running: false,
     viewer: null,
     counter: 0,
+    progress: null,
+    lastRun: null,
+    stale: false,
+    notice: null,
   };
 
   // ------------------------------------------------------------
@@ -32,17 +38,24 @@
   document.addEventListener('DOMContentLoaded', init);
 
   function init() {
+    let saved = 'zh';
+    try { saved = localStorage.getItem('painn-lang') || 'zh'; } catch (e) { /* 隐私模式 */ }
+    const urlLang = new URLSearchParams(window.location.search).get('lang');
+    if (urlLang === 'en' || urlLang === 'zh') saved = urlLang;
+    window.I18N.setLang(saved === 'en' ? 'en' : 'zh');
+
     bindStaticEvents();
+    applyLanguage(window.I18N.getLang(), false);
 
     const bundle = window.MODEL_BUNDLE;
     if (!window.PaiNN || !bundle) {
-      $('loading-model').innerHTML = '<span style="color:#dc2626">模型文件加载失败：请确认 model/model-bundle.js 已随站点一起部署。</span>';
+      $('loading-model').innerHTML = `<span style="color:#dc2626">${esc(t('loader.fail'))}</span>`;
       return;
     }
     try {
       state.model = window.PaiNN.loadModel(bundle);
     } catch (err) {
-      $('loading-model').innerHTML = `<span style="color:#dc2626">模型解码失败：${esc(err.message)}</span>`;
+      $('loading-model').innerHTML = `<span style="color:#dc2626">${esc(t('loader.decode', { msg: err.message }))}</span>`;
       return;
     }
     state.meta = state.model.meta;
@@ -53,7 +66,7 @@
     renderFooter();
 
     $('loading-model').hidden = true;
-    $('run-note').textContent = '模型已就绪 · 单结构约 0.1–0.5 秒';
+    renderRunNote();
 
     loadExample(false);
     updateRunState();
@@ -106,33 +119,108 @@
     });
     $('file-strip').addEventListener('click', onFileStripClick);
     $('batch').addEventListener('click', onBatchClick);
+
+    document.querySelectorAll('.lang-btn').forEach((btn) => {
+      btn.addEventListener('click', () => applyLanguage(btn.dataset.lang, true));
+    });
+  }
+
+  // ------------------------------------------------------------
+  // 语言切换
+  // ------------------------------------------------------------
+  function applyLanguage(lang, persist) {
+    window.I18N.setLang(lang);
+    if (window.PaiNN && window.PaiNN.setLocale) window.PaiNN.setLocale(lang);
+    if (persist) {
+      try { localStorage.setItem('painn-lang', lang); } catch (e) { /* 忽略 */ }
+    }
+
+    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+    document.title = t('doc.title');
+    const desc = document.querySelector('meta[name="description"]');
+    if (desc) desc.setAttribute('content', t('doc.desc'));
+
+    document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+    document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
+    document.querySelectorAll('[data-i18n-aria]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
+    document.querySelectorAll('.lang-btn').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.lang === lang));
+    });
+    const group = document.querySelector('.lang-switch');
+    if (group) group.setAttribute('aria-label', t('lang.label'));
+
+    if (state.meta) {
+      const list = Array.isArray(window.EXAMPLES) ? window.EXAMPLES : [];
+      state.structures.forEach((s) => {
+        if (!s.exampleKey) return;
+        const entry = list.find((e) => e.key === s.exampleKey);
+        if (entry) s.name = exampleName(entry);
+      });
+      renderConditions();
+      renderMethod();
+      renderFooter();
+      renderFiles();
+      renderSelection();
+    }
+    if (state.viewer) state.viewer.refresh();
+    if (state.running) {
+      const label = $('run-btn').querySelector('.btn-label');
+      if (label) label.textContent = t('btn.running');
+    }
+    renderRunNote();
   }
 
   // ------------------------------------------------------------
   // 条件表单
   // ------------------------------------------------------------
+  function snapshotConditions() {
+    const snap = {
+      numbers: {},
+      metal: $('metal-select').value,
+      co: $('co-select').value,
+      solvent: $('solvent-select').value,
+    };
+    state.meta.conditions.numeric.forEach((s) => {
+      const el = $('cond-grid').querySelector(`input[data-key="${s.key}"]`);
+      if (el) snap.numbers[s.key] = el.value;
+    });
+    return snap;
+  }
+
   function renderConditions() {
     const spec = state.meta.conditions.numeric;
+    const prev = $('cond-grid').querySelector('input') ? snapshotConditions() : null;
+
     $('cond-grid').innerHTML = spec.map((s) => `
       <label class="field">
-        <span class="field-label">${esc(s.label)}<span class="unit">${esc(s.unit)}</span></span>
+        <span class="field-label">${esc(t('cond.' + s.key))}<span class="unit">${esc(s.unit)}</span></span>
         <input type="number" data-key="${s.key}" value="${s.default}" step="${STEPS[s.key] || 0.1}"
-               inputmode="decimal" aria-label="${esc(s.label)}">
-        <span class="field-hint" data-hint="${s.key}">训练范围 ${fmtRange(s.min)} – ${fmtRange(s.max)}</span>
+               inputmode="decimal" aria-label="${esc(t('cond.' + s.key))}">
+        <span class="field-hint" data-hint="${s.key}">${esc(t('hint.range', { min: fmtRange(s.min), max: fmtRange(s.max) }))}</span>
       </label>`).join('');
 
     $('cond-grid').querySelectorAll('input').forEach((el) => {
       el.addEventListener('input', () => { validateField(el); markStale(); });
     });
 
-    const co = state.meta.conditions.co_catalyst.labels;
-    $('co-select').innerHTML = co.map((l, i) => `<option value="${i}">${esc(l)}</option>`).join('');
-    $('co-select').value = String(state.meta.conditions.defaults.co_catalyst);
+    $('co-select').innerHTML = state.meta.conditions.co_catalyst.labels
+      .map((l, i) => `<option value="${i}">${esc(l)}</option>`).join('');
+    $('solvent-select').innerHTML = state.meta.conditions.solvent.labels
+      .map((l, i) => `<option value="${i}">${esc(l)}</option>`).join('');
 
-    const solv = state.meta.conditions.solvent.labels;
-    $('solvent-select').innerHTML = solv.map((l, i) => `<option value="${i}">${esc(l)}</option>`).join('');
-    $('solvent-select').value = String(state.meta.conditions.defaults.solvent);
-    $('metal-select').value = 'auto';
+    if (prev) {
+      spec.forEach((s) => {
+        if (prev.numbers[s.key] != null) setNumericField(s.key, prev.numbers[s.key]);
+      });
+      $('metal-select').value = prev.metal;
+      $('co-select').value = prev.co;
+      $('solvent-select').value = prev.solvent;
+    } else {
+      $('metal-select').value = 'auto';
+      $('co-select').value = String(state.meta.conditions.defaults.co_catalyst);
+      $('solvent-select').value = String(state.meta.conditions.defaults.solvent);
+    }
+    $('cond-grid').querySelectorAll('input').forEach((el) => validateField(el));
   }
 
   function setNumericField(key, value) {
@@ -162,21 +250,23 @@
     const bad = !Number.isFinite(v) || v < spec.min - 1e-12 || v > spec.max + 1e-12;
     el.classList.toggle('out-of-range', bad);
     if (hint) {
-      hint.textContent = bad
-        ? `⚠ 超出训练范围 ${fmtRange(spec.min)} – ${fmtRange(spec.max)}`
-        : `训练范围 ${fmtRange(spec.min)} – ${fmtRange(spec.max)}`;
+      hint.textContent = t(bad ? 'hint.outOfRange' : 'hint.range', {
+        min: fmtRange(spec.min), max: fmtRange(spec.max),
+      });
       hint.classList.toggle('warn', bad);
     }
     return !bad;
   }
 
   function resetConditions() {
-    const spec = state.meta.conditions.numeric;
-    spec.forEach((s) => setNumericField(s.key, s.default));
+    state.meta.conditions.numeric.forEach((s) => setNumericField(s.key, s.default));
     $('metal-select').value = 'auto';
     $('co-select').value = String(state.meta.conditions.defaults.co_catalyst);
     $('solvent-select').value = String(state.meta.conditions.defaults.solvent);
-    $('solvent-select').dispatchEvent(new Event('change'));
+    const idx = Number($('solvent-select').value);
+    const masses = state.meta.conditions.solvent.molar_mass || [];
+    if (masses[idx] != null) setNumericField('solvent_molar_mass', masses[idx]);
+    markStale();
   }
 
   function readConditions() {
@@ -207,7 +297,7 @@
       try {
         text = await readText(file);
       } catch (err) {
-        addErrorStructure(file.name, '读取失败：' + (err.message || err));
+        addErrorStructure(file.name, t('err.readFailed', { msg: err.message || err }));
         continue;
       }
       lastAdded = addStructure(file.name, text, { select: false });
@@ -225,7 +315,7 @@
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error || new Error('FileReader 失败'));
+      reader.onerror = () => reject(reader.error || new Error('FileReader'));
       reader.readAsText(file);
     });
   }
@@ -247,7 +337,7 @@
       item.atoms = parsed.atoms;
       item.formula = window.PaiNN.formula(parsed.atoms);
       item.metal = window.PaiNN.detectMetal(parsed.atoms);
-      if (!parsed.atoms.length) throw new Error('未解析到任何原子');
+      if (!parsed.atoms.length) throw new Error(t('err.noAtoms'));
     } catch (err) {
       item.error = err.message || String(err);
     }
@@ -299,7 +389,7 @@
       if (s.error) cls.push('error');
       return `<span class="${cls.join(' ')}" data-id="${s.id}" title="${esc(s.error || s.name)}">
         <span>${esc(shortName(s.name))}</span>
-        <i class="x" data-remove="${s.id}" role="button" aria-label="移除">×</i>
+        <i class="x" data-remove="${s.id}" role="button" aria-label="${esc(t('btn.remove'))}">×</i>
       </span>`;
     }).join('');
   }
@@ -341,16 +431,16 @@
     $('fact-atoms').textContent = s.atoms ? String(s.atoms.length) : '—';
     const forced = $('metal-select').value;
     const metalZ = forced === 'auto' ? s.metal : Number(forced);
-    $('fact-metal').textContent = metalZ ? (META_LABELS[metalZ] || `Z=${metalZ}`) : '未识别';
+    $('fact-metal').textContent = metalZ ? (META_LABELS[metalZ] || `Z=${metalZ}`) : t('fact.unknown');
     $('fact-edges').textContent = s.result ? String(s.result.edges) : '—';
 
     const badge = $('viewer-badge');
     if (s.atoms && s.result) {
       badge.hidden = false;
-      badge.textContent = `${Math.max(1, Math.round(s.result.ms))} ms 本地推理`;
+      badge.textContent = t('badge.local', { ms: Math.max(1, Math.round(s.result.ms)) });
     } else if (s.atoms) {
       badge.hidden = false;
-      badge.textContent = `${s.atoms.length} atoms`;
+      badge.textContent = t('badge.atoms', { n: s.atoms.length });
     } else {
       badge.hidden = true;
     }
@@ -372,28 +462,32 @@
     if (state.running || !state.model) return;
     const cond = readConditions();
     if (!condIsValid(cond)) {
-      $('run-note').textContent = '请先填写完整的反应条件';
+      state.notice = 'err.needConditions';
+      renderRunNote();
       return;
     }
     const usable = state.structures.filter((s) => s.atoms && !s.error);
     if (!usable.length) {
-      $('run-note').textContent = '请先上传一个 xyz 结构';
+      state.notice = 'err.needStructure';
+      renderRunNote();
       return;
     }
 
     state.running = true;
+    state.notice = null;
+    state.stale = false;
     setRunning(true);
-    $('run-note').style.color = '';
     const t0 = performance.now();
     let ok = 0;
 
     for (let i = 0; i < usable.length; i++) {
       const s = usable[i];
-      $('run-note').textContent = `正在预测 ${i + 1} / ${usable.length} …`;
+      state.progress = { i: i + 1, n: usable.length };
+      renderRunNote();
       await nextFrame();
       try {
         const metal = cond.metal || s.metal;
-        if (!metal) throw new Error('结构中未识别到中心金属（Cr / Fe / Co），请在左侧选择金属');
+        if (!metal) throw new Error(t('err.noMetal'));
         const res = window.PaiNN.predict(state.model, s.atoms, Object.assign({}, cond, { metal }));
         res.percentiles = window.PaiNN.percentiles(res, state.meta);
         res.metal = metal;
@@ -409,10 +503,10 @@
 
     const elapsed = performance.now() - t0;
     state.running = false;
+    state.progress = null;
+    state.lastRun = { ok, ms: elapsed };
     setRunning(false);
-    $('run-note').textContent = ok
-      ? `完成 ${ok} 个结构 · 总耗时 ${elapsed.toFixed(0)} ms · 模型在本地运行`
-      : '预测失败，请查看结构错误提示';
+    renderRunNote();
 
     renderSelection();
     renderFiles();
@@ -425,10 +519,36 @@
     return new Promise((resolve) => setTimeout(resolve, 16));
   }
 
+  function renderRunNote() {
+    const note = $('run-note');
+    if (!note) return;
+    note.style.color = '';
+    if (state.running && state.progress) {
+      note.textContent = t('note.predicting', state.progress);
+      return;
+    }
+    if (state.notice) {
+      note.textContent = t(state.notice);
+      return;
+    }
+    if (state.stale) {
+      note.textContent = t('note.stale');
+      note.style.color = 'var(--warn)';
+      return;
+    }
+    if (state.lastRun) {
+      note.textContent = state.lastRun.ok
+        ? t('note.done', { n: state.lastRun.ok, ms: state.lastRun.ms.toFixed(0) })
+        : t('err.predictFailed');
+      return;
+    }
+    note.textContent = t(state.model ? 'note.ready' : 'note.idle');
+  }
+
   function setRunning(running) {
     const btn = $('run-btn');
     btn.disabled = running || !state.model;
-    btn.querySelector('.btn-label').textContent = running ? '预测中…' : '开始预测';
+    btn.querySelector('.btn-label').textContent = t(running ? 'btn.running' : 'btn.run');
     if (running) {
       if (!btn.querySelector('.spinner')) {
         const sp = document.createElement('span');
@@ -448,10 +568,10 @@
   }
 
   function markStale() {
-    const note = $('run-note');
     if (!state.structures.some((s) => s.result)) return;
-    note.textContent = '条件已修改 · 建议重新预测以更新结果';
-    note.style.color = 'var(--warn)';
+    state.stale = true;
+    state.notice = null;
+    renderRunNote();
   }
 
   // ------------------------------------------------------------
@@ -467,20 +587,20 @@
 
     const cards = [
       {
-        label: '催化活性', sym: 'A', value: fmtSci(A), unit: 'kg·mol⁻¹·h⁻¹',
-        ln: `ln A = ${r.lnA.toFixed(4)}`, pct: pct.A, c1: '#4f46e5', c2: '#818cf8', foot: '相对训练集',
+        label: t('card.a'), sym: 'A', value: fmtSci(A), unit: t('card.unitA'),
+        ln: `ln A = ${r.lnA.toFixed(4)}`, pct: pct.A, c1: '#4f46e5', c2: '#818cf8', foot: t('card.pctFoot'),
       },
       {
-        label: '重均分子量', sym: 'Mw', value: fmtNumber(Mw), unit: 'kg/mol（kDa）',
-        ln: `ln Mw = ${r.lnMw.toFixed(4)}`, pct: pct.Mw, c1: '#0ea5e9', c2: '#38bdf8', foot: '相对训练集',
+        label: t('card.mw'), sym: 'Mw', value: fmtNumber(Mw), unit: t('card.unitMass'),
+        ln: `ln Mw = ${r.lnMw.toFixed(4)}`, pct: pct.Mw, c1: '#0ea5e9', c2: '#38bdf8', foot: t('card.pctFoot'),
       },
       {
-        label: '数均分子量', sym: 'Mn', value: fmtNumber(Mn), unit: 'kg/mol（kDa）',
-        ln: `ln Mn = ${r.lnMn.toFixed(4)}`, pct: pct.Mn, c1: '#059669', c2: '#34d399', foot: '相对训练集',
+        label: t('card.mn'), sym: 'Mn', value: fmtNumber(Mn), unit: t('card.unitMass'),
+        ln: `ln Mn = ${r.lnMn.toFixed(4)}`, pct: pct.Mn, c1: '#059669', c2: '#34d399', foot: t('card.pctFoot'),
       },
       {
-        label: '多分散性', sym: 'PDI', value: PDI.toFixed(2), unit: 'Mw / Mn',
-        ln: `= exp(Δln) 导出`, pct: null, c1: '#d97706', c2: '#fbbf24', foot: 'Mw/Mn 比值',
+        label: t('card.pdi'), sym: 'PDI', value: PDI.toFixed(2), unit: t('card.unitPdi'),
+        ln: t('card.pdiLn'), pct: null, c1: '#d97706', c2: '#fbbf24', foot: t('card.pdiFoot'),
       },
     ];
 
@@ -501,16 +621,20 @@
     const r = s.result;
     const c = r.cond;
     const parts = [
-      `结构 <code>${esc(s.name)}</code>`,
+      `${t('meta.structure')} <code>${esc(s.name)}</code>`,
       `${META_LABELS[r.metal] || 'Z=' + r.metal}`,
-      `${r.atoms} 原子`,
-      `${r.edges} 条边`,
-      `推理 ${Math.max(1, Math.round(r.ms))} ms`,
-      `条件 ${fmtNum(c.temperature)} °C / ${fmtNum(c.pressure)} bar / ${fmtNum(c.reaction_time)} h / Al·M⁻¹ ${fmtNum(c.Al_to_metal_ratio)}`,
+      t('meta.atoms', { n: r.atoms }),
+      t('meta.edges', { n: r.edges }),
+      t('meta.inference', { ms: Math.max(1, Math.round(r.ms)) }),
+      t('meta.conditions', {
+        temp: fmtNum(c.temperature), p: fmtNum(c.pressure),
+        t: fmtNum(c.reaction_time), al: fmtNum(c.Al_to_metal_ratio),
+      }),
     ];
     $('result-meta').innerHTML = parts.map((p) => `<span>${p}</span>`).join('<span class="meta-sep">·</span>');
-    $('result-subtitle').textContent =
-      `${shortName(s.name)} · ${META_LABELS[r.metal] || ''} 体系 · 对数空间预测，已换算为实验常用单位`;
+    $('result-subtitle').textContent = t('card.subtitle', {
+      name: shortName(s.name), metal: META_LABELS[r.metal] || '',
+    });
   }
 
   function renderBatch() {
@@ -518,7 +642,7 @@
     const batch = $('batch');
     if (done.length <= 1) { batch.hidden = true; return; }
     batch.hidden = false;
-    $('batch-count').textContent = `（${done.length} 个结构）`;
+    $('batch-count').textContent = t('batch.count', { n: done.length });
     const tbody = $('batch-table').querySelector('tbody');
     tbody.innerHTML = done.map((s) => {
       const r = s.result;
@@ -596,54 +720,60 @@
   function renderMethod() {
     const m = state.meta.model;
     $('arch-list').innerHTML = [
-      ['编码器', `${m.arch} · ${m.num_layers} 层`],
-      ['隐藏维度', String(m.hidden)],
-      ['径向基', `Bessel × ${m.n_rbf}`],
-      ['截断半径', `${m.cutoff} Å`],
-      ['池化', m.pooling],
-      ['条件维度', '14'],
-      ['融合 / MLP', `${m.fusion_dim} → ${m.mlp.join(' → ')}`],
-      ['参数量', m.params.toLocaleString('en-US')],
-    ].map(([k, v]) => `<li><span>${k}</span><b>${v}</b></li>`).join('');
+      [t('method.rows.encoder'), `${m.arch} · ${t('method.layers', { n: m.num_layers })}`],
+      [t('method.rows.hidden'), String(m.hidden)],
+      [t('method.rows.rbf'), `Bessel × ${m.n_rbf}`],
+      [t('method.rows.cutoff'), `${m.cutoff} Å`],
+      [t('method.rows.pool'), m.pooling],
+      [t('method.rows.condDim'), '14'],
+      [t('method.rows.fusion'), `${m.fusion_dim} → ${m.mlp.join(' → ')}`],
+      [t('method.rows.params'), m.params.toLocaleString('en-US')],
+    ].map(([k, v]) => `<li><span>${esc(k)}</span><b>${esc(v)}</b></li>`).join('');
 
-    const num = state.meta.conditions.numeric;
-    const items = num.map((s) => `<li><span>${esc(s.label)}</span><b>${fmtRange(s.min)}–${fmtRange(s.max)} ${esc(s.unit)}</b></li>`);
-    items.push(`<li><span>中心金属</span><b>Cr / Fe / Co</b></li>`);
-    items.push(`<li><span>助催化剂</span><b>${state.meta.conditions.co_catalyst.labels.join(' / ')}</b></li>`);
-    items.push(`<li><span>溶剂</span><b>${state.meta.conditions.solvent.labels.length} 类</b></li>`);
+    const items = state.meta.conditions.numeric.map((s) => (
+      `<li><span>${esc(t('cond.' + s.key))}</span><b>${fmtRange(s.min)}–${fmtRange(s.max)} ${esc(s.unit)}</b></li>`
+    ));
+    items.push(`<li><span>${esc(t('cond.metal'))}</span><b>Cr / Fe / Co</b></li>`);
+    items.push(`<li><span>${esc(t('cond.co'))}</span><b>${state.meta.conditions.co_catalyst.labels.join(' / ')}</b></li>`);
+    items.push(`<li><span>${esc(t('cond.solvent'))}</span><b>${t('method.solventCount', { n: state.meta.conditions.solvent.labels.length })}</b></li>`);
     $('cond-list').innerHTML = items.join('');
 
     const metrics = state.meta.metrics || {};
-    const rows = [['A', '活性'], ['Mw', 'Mw'], ['Mn', 'Mn']].map(([key, label]) => {
+    $('metric-table').querySelector('tbody').innerHTML = ['A', 'Mw', 'Mn'].map((key) => {
       const v = metrics[key];
       if (!v) return '';
-      return `<tr><td>${label}</td><td class="r2">${v.r2.toFixed(3)}</td><td>${v.rmse.toFixed(3)}</td><td>${v.mae.toFixed(3)}</td></tr>`;
+      return `<tr><td>${esc(t('target.' + key))}</td><td class="r2">${v.r2.toFixed(3)}</td><td>${v.rmse.toFixed(3)}</td><td>${v.mae.toFixed(3)}</td></tr>`;
     }).join('');
-    $('metric-table').querySelector('tbody').innerHTML = rows;
-    $('metric-note').textContent = '论文表 2 报告 R² = 0.860 / 0.919 / 0.905；此处为随站点发布的同一权重在测试集上的复算值。';
+    $('metric-note').textContent = t('method.metricsNote');
   }
 
   function renderFooter() {
     const m = state.meta.model;
-    $('footer-version').textContent = `${m.arch} · ${m.params.toLocaleString('en-US')} 参数 · ${m.checkpoint}`;
+    $('footer-version').textContent = t('footer.version', {
+      arch: m.arch, params: m.params.toLocaleString('en-US'), ckpt: m.checkpoint,
+    });
   }
 
   // ------------------------------------------------------------
   // 示例
   // ------------------------------------------------------------
+  function exampleName(entry) {
+    return window.I18N.getLang() === 'en' ? entry.en : entry.zh;
+  }
+
   function loadExample(runNow) {
-    const data = window.EXAMPLES || {};
-    const names = Object.keys(data);
-    if (!names.length) return;
-    const label = names[0];
-    const existing = state.structures.find((s) => s.name === label);
+    const list = Array.isArray(window.EXAMPLES) ? window.EXAMPLES : [];
+    if (!list.length) return;
+    const first = list[0];
+    const existing = state.structures.find((s) => s.exampleKey === first.key);
     if (existing) {
       selectStructure(existing.id);
       if (runNow && !existing.result) runPredictions({ scroll: false });
       return;
     }
-    const item = addStructure(label, data[label], { select: true });
+    const item = addStructure(exampleName(first), first.xyz, { select: true });
     item.isExample = true;
+    item.exampleKey = first.key;
     if (runNow) runPredictions({ scroll: false });
     else setTimeout(() => runPredictions({ scroll: false }), 120);
   }

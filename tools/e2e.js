@@ -121,7 +121,7 @@ async function main() {
     // 2. 上传第二个结构（Fe 示例），验证批量表格
     await cdp.eval(`(() => {
       const dt = new DataTransfer();
-      dt.items.add(new File([window.EXAMPLES['示例 · Fe 配合物']], 'Fe-demo.xyz', { type: 'text/plain' }));
+      dt.items.add(new File([window.EXAMPLES[1].xyz], 'Fe-demo.xyz', { type: 'text/plain' }));
       const input = document.getElementById('file-input');
       input.files = dt.files;
       input.dispatchEvent(new Event('change'));
@@ -171,7 +171,35 @@ async function main() {
     const csvOk = await cdp.eval("!!document.getElementById('csv-btn')");
     check('CSV 导出按钮可用', csvOk === true);
 
-    // 7. 控制台错误
+    // 7. 中英文切换
+    const tempBefore = await cdp.eval("document.querySelector('#cond-grid input[data-key=\"temperature\"]').value");
+    await cdp.eval("document.querySelector('.lang-btn[data-lang=\"en\"]').click(); true");
+    await cdp.waitFor("document.documentElement.lang === 'en'", 8000, '切换到英文');
+    const en = await cdp.eval(`(() => {
+      const cond = document.querySelector('#cond-grid .field-label');
+      const card = document.querySelector('#result-cards .rc-label');
+      return {
+        cond: cond ? cond.textContent : '',
+        card: card ? card.textContent : '',
+        note: document.querySelector('#run-note').textContent,
+        title: document.title,
+        stored: localStorage.getItem('painn-lang'),
+        pressed: document.querySelector('.lang-btn[data-lang="en"]').getAttribute('aria-pressed'),
+        temp: document.querySelector('#cond-grid input[data-key="temperature"]').value,
+      };
+    })()`);
+    check('切换到英文后表单标签更新', en.cond.indexOf('Temperature') >= 0, en.cond);
+    check('切换到英文后结果卡更新', en.card.indexOf('Activity') >= 0, en.card);
+    check('切换语言保留用户输入', en.temp === tempBefore, `${tempBefore} → ${en.temp}`);
+    check('语言选择写入 localStorage', en.stored === 'en', String(en.stored));
+    check('切换按钮状态正确', en.pressed === 'true');
+
+    await cdp.eval("document.querySelector('.lang-btn[data-lang=\"zh\"]').click(); true");
+    await cdp.waitFor("document.documentElement.lang === 'zh-CN'", 8000, '切换回中文');
+    const zhCond = await cdp.eval("document.querySelector('#cond-grid .field-label').textContent");
+    check('切回中文', zhCond.indexOf('温度') >= 0, zhCond);
+
+    // 8. 控制台错误
     const errors = cdp.events
       .filter((e) => e.method === 'Runtime.exceptionThrown' ||
         (e.method === 'Log.entryAdded' && e.params.entry.level === 'error'))

@@ -52,9 +52,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     width: Number(w), height: Number(h), deviceScaleFactor: 2, mobile: Number(w) < 600,
   });
 
-  // 等待示例预测完成
+  // 等待示例预测完成（中英文界面都适用）
   for (let i = 0; i < 80; i++) {
-    const ready = await evaluate("document.querySelector('#run-note') && document.querySelector('#run-note').textContent.indexOf('完成') >= 0");
+    const ready = await evaluate("document.querySelectorAll('#result-cards .result-card').length >= 4");
     if (ready) break;
     await sleep(250);
   }

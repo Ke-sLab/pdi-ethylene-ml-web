@@ -96,6 +96,8 @@
       this._draw();
     }
 
+    refresh() { this._draw(); }
+
     reset() {
       this.yaw = 0.42;
       this.pitch = -0.22;
@@ -174,7 +176,8 @@
         ctx.fillStyle = '#94a3b8';
         ctx.font = '13px -apple-system, "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('尚未载入结构', W / 2, H / 2);
+        const empty = (global.I18N && global.I18N.t('viewer.empty')) || '尚未载入结构';
+        ctx.fillText(empty, W / 2, H / 2);
         return;
       }
 

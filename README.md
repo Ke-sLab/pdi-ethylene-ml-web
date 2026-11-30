@@ -15,6 +15,8 @@ Double-click `index.html` and it works offline.
 
 - Drag in one or more `.xyz` files; the central metal (Cr / Fe / Co) and the molecular formula are
   detected automatically.
+- Chinese / English toggle in the header; the choice is remembered in `localStorage`, and
+  `?lang=en` or `?lang=zh` forces a language for a single visit.
 - Enter the 14-dimensional conditioning vector (7 numeric fields + metal + cocatalyst + solvent);
   defaults are the training-set medians.
 - Results are reported both in log space and in experimental units, annotated with their percentile
@@ -119,6 +121,7 @@ using the same float32 operation order — without it, the test-set R² drops fr
 ```
 index.html                 page markup
 assets/style.css           styles
+assets/i18n.js             UI strings (Chinese / English)
 assets/engine.js           PaiNN inference engine (xyz parsing + forward pass)
 assets/viewer.js           Canvas 3D structure preview
 assets/app.js              UI logic (upload, conditions, results, CSV)
